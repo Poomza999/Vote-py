@@ -13,12 +13,10 @@
 4. Supabase Free จะ pause โปรเจกต์ที่ไม่มีการใช้งานนาน ถ้าแอปขึ้นว่าเชื่อมต่อไม่ได้
    ให้เข้า dashboard แล้วกด Restore/Resume ข้อมูลไม่หาย แล้วรอสักครู่ก่อนลองใหม่
 
-## 2) สร้างรหัสผ่านแอดมิน
-```bash
-pip install -r requirements.txt
-python make_hash.py
-```
-คัดลอกบรรทัด `ADMIN_PASSWORD_HASH = "..."` ที่ได้ไปใส่ใน secrets
+## 2) ตั้ง ID และรหัสผ่านแอดมิน
+กำหนดใน secrets ด้วย `ADMIN_ID` และ `ADMIN_PASSWORD` (ดูตัวอย่างใน `.streamlit/secrets.toml.example`)
+ค่าเหล่านี้อยู่ใน secrets เท่านั้น ห้ามเขียนลงโค้ดหรือไฟล์ที่ขึ้น GitHub
+ควรตั้งรหัสให้ยาวและเดายาก โดยเฉพาะเมื่อเปิด demo สาธารณะ
 
 ## 3) รันในเครื่อง
 ```bash

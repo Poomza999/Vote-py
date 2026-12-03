@@ -9,6 +9,7 @@
 ทุกตารางเปิด Row Level Security และไม่มี policy จึงเข้าผ่าน Supabase Data API (anon key) ไม่ได้
 แอปนี้เชื่อมต่อด้วย connection string ของ database โดยตรง ซึ่งไม่ถูกจำกัดด้วย RLS
 """
+import hmac
 import time
 
 import psycopg
@@ -135,6 +136,23 @@ def check_credential(key, password, pw_hash):
     if secs > 0:
         return "locked", secs
     if pw_hash and sec.verify_password(password, pw_hash):
+        _clear_failures(key)
+        return "ok", 0
+    _record_failure(key)
+    secs = lock_remaining(key)
+    return ("locked", secs) if secs > 0 else ("bad", 0)
+
+
+def check_admin(admin_id, password, expected_id, expected_password):
+    """ตรวจ ID + รหัสผ่านแอดมินจาก secrets คืน ("ok"|"bad"|"locked", วินาทีที่ถูกล็อก)"""
+    key = "admin"
+    secs = lock_remaining(key)
+    if secs > 0:
+        return "locked", secs
+    # เทียบทั้งสองค่าเสมอ (ไม่ตัดจบเมื่อค่าแรกผิด) และใช้ compare_digest กัน timing attack
+    id_ok = hmac.compare_digest((admin_id or "").encode("utf-8"), str(expected_id).encode("utf-8"))
+    pw_ok = hmac.compare_digest((password or "").encode("utf-8"), str(expected_password).encode("utf-8"))
+    if id_ok and pw_ok:
         _clear_failures(key)
         return "ok", 0
     _record_failure(key)

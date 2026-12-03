@@ -240,17 +240,19 @@ def admin_requests():
 
 
 def admin_tab():
-    admin_hash = st.secrets.get("ADMIN_PASSWORD_HASH")
-    if not admin_hash:
-        st.warning("ยังไม่ได้ตั้งค่า ADMIN_PASSWORD_HASH ใน secrets (ดู README)")
+    admin_id = st.secrets.get("ADMIN_ID")
+    admin_pw = st.secrets.get("ADMIN_PASSWORD")
+    if not admin_id or not admin_pw:
+        st.warning("ยังไม่ได้ตั้งค่า ADMIN_ID และ ADMIN_PASSWORD ใน secrets (ดู README)")
         return
 
     if not st.session_state.get("is_admin"):
         with st.form("admin_login"):
+            aid = st.text_input("ID แอดมิน")
             pw = st.text_input("รหัสผ่านแอดมิน", type="password")
             go = st.form_submit_button("เข้าสู่ระบบแอดมิน")
         if go:
-            status, secs = db.check_credential("admin", pw, admin_hash)
+            status, secs = db.check_admin(aid, pw, admin_id, admin_pw)
             if status == "ok":
                 st.session_state["is_admin"] = True
                 st.rerun()
@@ -276,13 +278,13 @@ def admin_tab():
 st.title("🗳️ โหวต")
 
 try:
-    db.get_driver()
+    db.get_pool()
 except Exception:
     # บันทึกรายละเอียดไว้ใน log ฝั่งเซิร์ฟเวอร์ ไม่แสดง stack trace ให้ผู้ใช้เห็น
-    log.exception("เชื่อมต่อ Neo4j ไม่ได้")
+    log.exception("เชื่อมต่อ Supabase ไม่ได้")
     st.error(
         "เชื่อมต่อฐานข้อมูลไม่ได้ในตอนนี้ กรุณาลองใหม่ภายหลัง "
-        "(ผู้ดูแล: ตรวจ secrets และดูว่า Neo4j Aura instance ไม่ได้ถูก pause)"
+        "(ผู้ดูแล: ตรวจ SUPABASE_DB_URL ใน secrets และดูว่าโปรเจกต์ Supabase ไม่ได้ถูก pause)"
     )
     st.stop()
 
