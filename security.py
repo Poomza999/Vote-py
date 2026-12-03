@@ -1,10 +1,10 @@
 """ฟังก์ชันด้านความปลอดภัย: hash รหัสผ่าน, ตรวจ input, escape ข้อความก่อนแสดงผล"""
 import re
+import hashlib
 
 import bcrypt
 
-MIN_PW_LEN = 6
-MAX_PW_BYTES = 72  # bcrypt ใช้ได้สูงสุด 72 ไบต์
+MIN_PW_LEN = 1
 
 
 class ValidationError(ValueError):
@@ -51,22 +51,26 @@ def clean_options(text):
 
 
 def clean_password(pw):
-    pw = pw or ""
-    if len(pw) < MIN_PW_LEN:
-        raise ValidationError(f"รหัสผ่านต้องยาวอย่างน้อย {MIN_PW_LEN} ตัวอักษร")
-    if len(pw.encode("utf-8")) > MAX_PW_BYTES:
-        raise ValidationError(f"รหัสผ่านยาวเกิน {MAX_PW_BYTES} ไบต์")
+    # ไม่ตัดช่องว่างหรือแก้ไขรหัสผ่าน เพราะรหัสผ่านต้องตรงกับที่ผู้ใช้ตั้งทุกตัว
+    if pw is None or len(pw) < MIN_PW_LEN:
+        raise ValidationError("กรุณาตั้งรหัสผ่านอย่างน้อย 1 ตัวอักษร")
     return pw
 
 
 def hash_password(pw):
-    return bcrypt.hashpw(pw.encode("utf-8"), bcrypt.gensalt()).decode("utf-8")
+    # SHA-256 ก่อน bcrypt เพื่อรองรับรหัสผ่านยาวเกินข้อจำกัด 72 ไบต์ของ bcrypt
+    digest = hashlib.sha256(pw.encode("utf-8")).digest()
+    return "sha256$" + bcrypt.hashpw(digest, bcrypt.gensalt()).decode("utf-8")
 
 
 def verify_password(pw, hashed):
     try:
         raw = (pw or "").encode("utf-8")
-        if len(raw) > MAX_PW_BYTES:
+        if hashed.startswith("sha256$"):
+            digest = hashlib.sha256(raw).digest()
+            return bcrypt.checkpw(digest, hashed.split("$", 1)[1].encode("utf-8"))
+        # รองรับ hash แบบเดิมที่สร้างก่อนอัปเดต เพื่อไม่ให้ user เดิมล็อกอินไม่ได้
+        if len(raw) > 72:
             return False
         return bcrypt.checkpw(raw, hashed.encode("utf-8"))
     except (ValueError, TypeError, AttributeError):

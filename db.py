@@ -61,6 +61,7 @@ SCHEMA = [
         failed int NOT NULL DEFAULT 0,
         locked_until double precision NOT NULL DEFAULT 0
     )""",
+    "ALTER TABLE topics ADD COLUMN IF NOT EXISTS is_open boolean NOT NULL DEFAULT true",
     "ALTER TABLE users ENABLE ROW LEVEL SECURITY",
     "ALTER TABLE topics ENABLE ROW LEVEL SECURITY",
     "ALTER TABLE options ENABLE ROW LEVEL SECURITY",
@@ -229,7 +230,7 @@ def create_topic(title, options):
 def list_topics():
     return _run(
         """
-        SELECT t.id::text AS id, t.title,
+        SELECT t.id::text AS id, t.title, t.is_open,
                coalesce(
                  json_agg(json_build_object('id', o.id::text, 'text', o.text) ORDER BY o.pos)
                    FILTER (WHERE o.id IS NOT NULL),
@@ -241,6 +242,34 @@ def list_topics():
         ORDER BY t.created_at DESC
         """
     )
+
+
+def update_topic(tid, title, options):
+    """แก้หัวข้อและตัวเลือก โดยคงคะแนนของตัวเลือกข้อความเดิมไว้"""
+    with get_pool().connection() as conn:
+        with conn.cursor(row_factory=dict_row) as cur:
+            cur.execute("UPDATE topics SET title = %(title)s WHERE id = %(id)s::uuid", {"title": title, "id": tid})
+            cur.execute("SELECT id::text AS id, text FROM options WHERE topic_id = %(id)s::uuid ORDER BY pos", {"id": tid})
+            old = cur.fetchall()
+            by_text = {r["text"].casefold(): r for r in old}
+            keep_ids = []
+            for pos, text in enumerate(options):
+                found = by_text.get(text.casefold())
+                if found:
+                    oid = found["id"]
+                    cur.execute("UPDATE options SET text = %(text)s, pos = %(pos)s WHERE id = %(id)s::uuid", {"text": text, "pos": pos, "id": oid})
+                    keep_ids.append(oid)
+                else:
+                    cur.execute("INSERT INTO options (topic_id, text, pos) VALUES (%(tid)s::uuid, %(text)s, %(pos)s) RETURNING id::text AS id", {"tid": tid, "text": text, "pos": pos})
+                    keep_ids.append(cur.fetchone()["id"])
+            if keep_ids:
+                cur.execute("DELETE FROM options WHERE topic_id = %(tid)s::uuid AND NOT (id = ANY(%(ids)s::uuid[]))", {"tid": tid, "ids": keep_ids})
+            else:
+                cur.execute("DELETE FROM options WHERE topic_id = %(tid)s::uuid", {"tid": tid})
+
+
+def set_topic_open(tid, is_open):
+    _run("UPDATE topics SET is_open = %(open)s WHERE id = %(id)s::uuid", {"id": tid, "open": is_open})
 
 
 def delete_topic(tid):
