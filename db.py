@@ -178,14 +178,16 @@ def get_user(uid):
     )
     return rows[0] if rows else None
 
-
 def get_user_by_name(name):
     rows = _run(
-        "SELECT id::text AS id, name, first_name, last_name FROM users WHERE name = %(name)s",
+        """
+        SELECT id::text AS id, name, first_name, last_name
+        FROM users
+        WHERE name = %(name)s
+        """,
         {"name": name},
     )
     return rows[0] if rows else None
-
 
 def create_user(first_name, last_name):
     full_name = f"{first_name} {last_name}"
