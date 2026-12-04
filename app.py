@@ -52,25 +52,28 @@ def voter_tab():
 
     if not user:
         st.subheader("เริ่มต้นใช้งาน")
-        st.caption("กรอกชื่อของคุณเพื่อสมัครและเริ่มโหวต โดยไม่ต้องใช้รหัสผ่าน")
+        st.caption("กรอกชื่อและนามสกุลแยกช่องเพื่อสมัครและเริ่มโหวต โดยไม่ต้องใช้รหัสผ่าน")
         with st.form("join_form", clear_on_submit=True):
-            name_input = st.text_input("ชื่อของคุณ", max_chars=50, placeholder="กรอกชื่อ-นามสกุล")
+            first_name_input = st.text_input("ชื่อ", max_chars=50, placeholder="กรอกชื่อ")
+            last_name_input = st.text_input("นามสกุล", max_chars=50, placeholder="กรอกนามสกุล")
             join = st.form_submit_button("เพิ่มชื่อและเริ่มใช้งาน", type="primary", use_container_width=True)
         if join:
             try:
-                name = sec.clean_name(name_input)
+                first_name = sec.clean_name(first_name_input)
+                last_name = sec.clean_name(last_name_input)
+                full_name = f"{first_name} {last_name}"
             except sec.ValidationError as e:
                 st.error(str(e))
             else:
-                if db.get_user_by_name(name):
-                    st.error("ชื่อนี้มีผู้ใช้งานแล้ว กรุณาใช้ชื่ออื่น")
+                if db.get_user_by_name(full_name):
+                    st.error("ชื่อและนามสกุลนี้มีผู้ใช้งานแล้ว กรุณาตรวจสอบหรือใช้ชื่ออื่น")
                 else:
                     try:
-                        db.create_user(name)
+                        db.create_user(first_name, last_name)
                     except db.DuplicateNameError:
-                        st.error("ชื่อนี้มีผู้ใช้งานแล้ว กรุณาใช้ชื่ออื่น")
+                        st.error("ชื่อและนามสกุลนี้มีผู้ใช้งานแล้ว กรุณาตรวจสอบหรือใช้ชื่ออื่น")
                     else:
-                        created = db.get_user_by_name(name)
+                        created = db.get_user_by_name(full_name)
                         if created:
                             st.session_state["uid"] = created["id"]
                             st.rerun()
@@ -78,7 +81,7 @@ def voter_tab():
                             st.error("เพิ่มรายชื่อไม่สำเร็จ กรุณาลองอีกครั้ง")
         return
 
-    st.markdown(f"สวัสดี **{sec.esc(user['name'])}**")
+    st.markdown(f"สวัสดี **{sec.esc(user['first_name'] + ' ' + user['last_name'])}**")
     st.caption("บัญชีนี้ผูกกับเซสชันของเบราว์เซอร์ปัจจุบัน")
 
     topics = db.list_topics()
@@ -115,15 +118,16 @@ def voter_tab():
     st.divider()
     with st.expander("เปลี่ยนชื่อของฉัน"):
         with st.form("rename_self", clear_on_submit=True):
-            new_name = st.text_input("ชื่อใหม่", max_chars=50, value=user["name"])
+            new_first = st.text_input("ชื่อ", max_chars=50, value=user["first_name"])
+            new_last = st.text_input("นามสกุล", max_chars=50, value=user["last_name"])
             save_name = st.form_submit_button("บันทึกชื่อ")
         if save_name:
             try:
-                db.rename_user(user["id"], sec.clean_name(new_name))
+                db.rename_user(user["id"], sec.clean_name(new_first), sec.clean_name(new_last))
             except sec.ValidationError as e:
                 st.error(str(e))
             except db.DuplicateNameError:
-                st.error("ชื่อนี้มีผู้ใช้งานแล้ว กรุณาใช้ชื่ออื่น")
+                st.error("ชื่อและนามสกุลนี้มีผู้ใช้งานแล้ว กรุณาใช้ชื่ออื่น")
             else:
                 flash("เปลี่ยนชื่อเรียบร้อย")
                 st.rerun()
@@ -141,7 +145,7 @@ def admin_topics():
                 "ตัวเลือกคำตอบ (1 บรรทัดต่อ 1 ตัวเลือก)",
                 height=160,
                 placeholder="ตัวเลือกที่ 1\nตัวเลือกที่ 2\nตัวเลือกที่ 3",
-                help="ใส่ได้ 2-100 ตัวเลือก และสามารถแก้ไขภายหลังได้",
+                help="ใส่ได้ 2-100 ตัวเลือก (บรรทัดละ 1 ตัวเลือก) และสามารถแก้ไขภายหลังได้",
             )
             sub = st.form_submit_button("＋ สร้างหัวข้อโหวต", type="primary", use_container_width=True)
     if sub:
@@ -226,17 +230,18 @@ def admin_users():
     if not users:
         st.caption("ยังไม่มีรายชื่อ")
     for u in users:
-        with st.expander(sec.esc(u["name"])):
+        with st.expander(sec.esc(u["first_name"] + " " + u["last_name"])):
             with st.form(f"rn_{u['id']}"):
-                new = st.text_input("ชื่อ", value=u["name"], max_chars=50)
+                new_first = st.text_input("ชื่อ", value=u["first_name"], max_chars=50)
+                new_last = st.text_input("นามสกุล", value=u["last_name"], max_chars=50)
                 save = st.form_submit_button("บันทึกชื่อ")
             if save:
                 try:
-                    db.rename_user(u["id"], sec.clean_name(new))
+                    db.rename_user(u["id"], sec.clean_name(new_first), sec.clean_name(new_last))
                 except sec.ValidationError as e:
                     st.error(str(e))
                 except db.DuplicateNameError:
-                    st.error("ชื่อนี้มีผู้ใช้งานแล้ว")
+                    st.error("ชื่อและนามสกุลนี้มีผู้ใช้งานแล้ว")
                 else:
                     flash("แก้ไขชื่อแล้ว")
                     st.rerun()

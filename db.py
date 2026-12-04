@@ -26,6 +26,8 @@ SCHEMA = [
     """CREATE TABLE IF NOT EXISTS users (
         id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
         name text NOT NULL UNIQUE,
+        first_name text,
+        last_name text,
         created_at timestamptz NOT NULL DEFAULT now()
     )""",
     """CREATE TABLE IF NOT EXISTS topics (
@@ -62,6 +64,18 @@ SCHEMA = [
     # Migrations: CREATE TABLE IF NOT EXISTS does not add columns to existing tables.
     "ALTER TABLE topics ADD COLUMN IF NOT EXISTS is_open boolean NOT NULL DEFAULT true",
     "ALTER TABLE users DROP COLUMN IF EXISTS pw_hash",
+    "ALTER TABLE users ADD COLUMN IF NOT EXISTS first_name text",
+    "ALTER TABLE users ADD COLUMN IF NOT EXISTS last_name text",
+    """UPDATE users
+       SET first_name = COALESCE(NULLIF(first_name, ''), split_part(name, ' ', 1)),
+           last_name = COALESCE(NULLIF(last_name, ''), CASE
+               WHEN position(' ' IN name) > 0
+               THEN substring(name FROM position(' ' IN name) + 1)
+               ELSE ''
+           END)
+       WHERE first_name IS NULL OR last_name IS NULL""",
+    "ALTER TABLE users ALTER COLUMN first_name SET NOT NULL",
+    "ALTER TABLE users ALTER COLUMN last_name SET NOT NULL",
     "ALTER TABLE options ADD COLUMN IF NOT EXISTS pos integer NOT NULL DEFAULT 0",
     "ALTER TABLE users ENABLE ROW LEVEL SECURITY",
     "ALTER TABLE topics ENABLE ROW LEVEL SECURITY",
@@ -152,31 +166,45 @@ def check_admin(admin_id, password, expected_id, expected_password):
 # ---------- user ----------
 
 def list_users():
-    return _run("SELECT id::text AS id, name FROM users ORDER BY lower(name)")
+    return _run(
+        "SELECT id::text AS id, name, first_name, last_name FROM users ORDER BY lower(name)"
+    )
 
 
 def get_user(uid):
-    rows = _run("SELECT id::text AS id, name FROM users WHERE id = %(id)s::uuid", {"id": uid})
+    rows = _run(
+        "SELECT id::text AS id, name, first_name, last_name FROM users WHERE id = %(id)s::uuid",
+        {"id": uid},
+    )
     return rows[0] if rows else None
 
 
 def get_user_by_name(name):
     rows = _run(
-        "SELECT id::text AS id, name FROM users WHERE name = %(name)s",
+        "SELECT id::text AS id, name, first_name, last_name FROM users WHERE name = %(name)s",
         {"name": name},
     )
     return rows[0] if rows else None
 
 
-def create_user(name):
+def create_user(first_name, last_name):
+    full_name = f"{first_name} {last_name}"
     try:
-        _run("INSERT INTO users (name) VALUES (%(name)s)", {"name": name})
+        _run(
+            "INSERT INTO users (name, first_name, last_name) VALUES (%(name)s, %(first)s, %(last)s)",
+            {"name": full_name, "first": first_name, "last": last_name},
+        )
     except UniqueViolation:
         raise DuplicateNameError()
 
-def rename_user(uid, name):
+
+def rename_user(uid, first_name, last_name):
+    full_name = f"{first_name} {last_name}"
     try:
-        _run("UPDATE users SET name = %(name)s WHERE id = %(id)s::uuid", {"name": name, "id": uid})
+        _run(
+            "UPDATE users SET name = %(name)s, first_name = %(first)s, last_name = %(last)s WHERE id = %(id)s::uuid",
+            {"name": full_name, "first": first_name, "last": last_name, "id": uid},
+        )
     except UniqueViolation:
         raise DuplicateNameError()
 

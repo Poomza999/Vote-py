@@ -15,7 +15,7 @@ def _clean(s):
 def clean_name(s):
     s = _clean(s)
     if not 1 <= len(s) <= 50:
-        raise ValidationError("ชื่อต้องยาว 1-50 ตัวอักษร")
+        raise ValidationError("ข้อมูลต้องยาว 1-50 ตัวอักษร")
     return s
 
 
@@ -40,8 +40,8 @@ def clean_options(text):
             raise ValidationError("มีตัวเลือกซ้ำกัน")
         seen.add(key)
         options.append(opt)
-    if not 2 <= len(options) <= 10:
-        raise ValidationError("ต้องมี 2-10 ตัวเลือก (บรรทัดละ 1 ตัวเลือก)")
+    if not 2 <= len(options) <= 100:
+        raise ValidationError("ต้องมี 2-100 ตัวเลือก (บรรทัดละ 1 ตัวเลือก)")
     return options
 
 
