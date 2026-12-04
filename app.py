@@ -39,7 +39,7 @@ def login_feedback(status, secs):
     if status == "locked":
         st.error(f"ใส่รหัสผิดหลายครั้ง ลองใหม่ในอีกประมาณ {minutes(secs)} นาที")
     else:
-        st.error("รหัสผ่านไม่ถูกต้อง")
+        st.error("ID หรือรหัสผ่านแอดมินไม่ถูกต้อง")
 
 
 # ---------- แท็บโหวต (user) ----------
@@ -47,41 +47,39 @@ def login_feedback(status, secs):
 def voter_tab():
     uid = st.session_state.get("uid")
     user = db.get_user(uid) if uid else None
-    if uid and not user:  # user ถูกแอดมินลบไปแล้ว
+    if uid and not user:
         st.session_state.pop("uid", None)
 
     if not user:
-        users = db.list_users()
-        if not users:
-            st.info("ยังไม่มีรายชื่อในระบบ รอแอดมินเพิ่มรายชื่อก่อน")
-            return
-        names = {u["id"]: u["name"] for u in users}
-        with st.form("login_form"):
-            sel = st.selectbox(
-                "เลือกชื่อของคุณ",
-                options=list(names),
-                format_func=lambda i: sec.esc(names[i]),
-                index=None,
-                placeholder="เลือกชื่อ...",
-            )
-            pw = st.text_input("รหัสผ่าน", type="password")
-            go = st.form_submit_button("เข้าสู่ระบบ")
-        if go:
-            if not sel or not pw:
-                st.warning("กรุณาเลือกชื่อและใส่รหัสผ่าน")
+        st.subheader("เริ่มต้นใช้งาน")
+        st.caption("กรอกชื่อของคุณเพื่อสมัครและเริ่มโหวต โดยไม่ต้องใช้รหัสผ่าน")
+        with st.form("join_form", clear_on_submit=True):
+            name_input = st.text_input("ชื่อของคุณ", max_chars=50, placeholder="กรอกชื่อ-นามสกุล")
+            join = st.form_submit_button("เพิ่มชื่อและเริ่มใช้งาน", type="primary", use_container_width=True)
+        if join:
+            try:
+                name = sec.clean_name(name_input)
+            except sec.ValidationError as e:
+                st.error(str(e))
             else:
-                status, secs = db.check_credential(f"user:{sel}", pw, db.get_pw_hash(sel))
-                if status == "ok":
-                    st.session_state["uid"] = sel
-                    st.rerun()
-                login_feedback(status, secs)
+                if db.get_user_by_name(name):
+                    st.error("ชื่อนี้มีผู้ใช้งานแล้ว กรุณาใช้ชื่ออื่น")
+                else:
+                    try:
+                        db.create_user(name)
+                    except db.DuplicateNameError:
+                        st.error("ชื่อนี้มีผู้ใช้งานแล้ว กรุณาใช้ชื่ออื่น")
+                    else:
+                        created = db.get_user_by_name(name)
+                        if created:
+                            st.session_state["uid"] = created["id"]
+                            st.rerun()
+                        else:
+                            st.error("เพิ่มรายชื่อไม่สำเร็จ กรุณาลองอีกครั้ง")
         return
 
-    left, right = st.columns([4, 1])
-    left.markdown(f"สวัสดี **{sec.esc(user['name'])}**")
-    if right.button("ออก", key="user_logout"):
-        st.session_state.pop("uid", None)
-        st.rerun()
+    st.markdown(f"สวัสดี **{sec.esc(user['name'])}**")
+    st.caption("บัญชีนี้ผูกกับเซสชันของเบราว์เซอร์ปัจจุบัน")
 
     topics = db.list_topics()
     voted = db.voted_topic_ids(user["id"])
@@ -100,11 +98,9 @@ def voter_tab():
             opts = {o["id"]: o["text"] for o in t["options"]}
             with st.form(f"vote_{t['id']}"):
                 choice = st.radio(
-                    "ตัวเลือก",
-                    list(opts),
+                    "ตัวเลือก", list(opts),
                     format_func=lambda i, o=opts: sec.esc(o[i]),
-                    index=None,
-                    label_visibility="collapsed",
+                    index=None, label_visibility="collapsed",
                 )
                 sub = st.form_submit_button("ส่งโหวต")
             if sub:
@@ -117,28 +113,20 @@ def voter_tab():
                     st.error("โหวตไม่สำเร็จ (อาจโหวตไปแล้ว หรือหัวข้อถูกลบ)")
 
     st.divider()
-    with st.expander("ขอเปลี่ยนชื่อ"):
-        req = db.get_user_request(user["id"])
-        if req:
-            st.info(f"มีคำขอเปลี่ยนเป็น “{sec.esc(req['new_name'])}” รอแอดมินอนุมัติ")
-        else:
-            with st.form("rename_form", clear_on_submit=True):
-                new = st.text_input("ชื่อใหม่", max_chars=50)
-                sub = st.form_submit_button("ส่งคำขอ")
-            if sub:
-                try:
-                    name = sec.clean_name(new)
-                except sec.ValidationError as e:
-                    st.error(str(e))
-                else:
-                    result = db.create_name_request(user["id"], name)
-                    if result == "ok":
-                        flash("ส่งคำขอแล้ว รอแอดมินอนุมัติ")
-                        st.rerun()
-                    elif result == "taken":
-                        st.error("ชื่อนี้มีคนใช้แล้ว")
-                    else:
-                        st.error("มีคำขอที่รออนุมัติอยู่แล้ว")
+    with st.expander("เปลี่ยนชื่อของฉัน"):
+        with st.form("rename_self", clear_on_submit=True):
+            new_name = st.text_input("ชื่อใหม่", max_chars=50, value=user["name"])
+            save_name = st.form_submit_button("บันทึกชื่อ")
+        if save_name:
+            try:
+                db.rename_user(user["id"], sec.clean_name(new_name))
+            except sec.ValidationError as e:
+                st.error(str(e))
+            except db.DuplicateNameError:
+                st.error("ชื่อนี้มีผู้ใช้งานแล้ว กรุณาใช้ชื่ออื่น")
+            else:
+                flash("เปลี่ยนชื่อเรียบร้อย")
+                st.rerun()
 
 
 # ---------- แท็บแอดมิน ----------
@@ -233,21 +221,7 @@ def admin_topics():
 
 
 def admin_users():
-    with st.form("new_user", clear_on_submit=True):
-        name = st.text_input("ชื่อ", max_chars=50)
-        pw = st.text_input("รหัสผ่านของคนนี้", type="password", help="ตั้งได้ตามต้องการ ขั้นต่ำ 1 ตัวอักษร")
-        sub = st.form_submit_button("เพิ่มรายชื่อ")
-    if sub:
-        try:
-            db.create_user(sec.clean_name(name), sec.clean_password(pw))
-        except sec.ValidationError as e:
-            st.error(str(e))
-        except db.DuplicateNameError:
-            st.error("ชื่อนี้มีอยู่แล้ว")
-        else:
-            flash("เพิ่มรายชื่อแล้ว")
-            st.rerun()
-
+    st.caption("User เพิ่มชื่อเองจากหน้าโหวตได้ โดยไม่ต้องใช้รหัสผ่าน")
     users = db.list_users()
     if not users:
         st.caption("ยังไม่มีรายชื่อ")
@@ -255,28 +229,16 @@ def admin_users():
         with st.expander(sec.esc(u["name"])):
             with st.form(f"rn_{u['id']}"):
                 new = st.text_input("ชื่อ", value=u["name"], max_chars=50)
-                s1 = st.form_submit_button("บันทึกชื่อ")
-            if s1:
+                save = st.form_submit_button("บันทึกชื่อ")
+            if save:
                 try:
                     db.rename_user(u["id"], sec.clean_name(new))
                 except sec.ValidationError as e:
                     st.error(str(e))
                 except db.DuplicateNameError:
-                    st.error("ชื่อนี้มีอยู่แล้ว")
+                    st.error("ชื่อนี้มีผู้ใช้งานแล้ว")
                 else:
                     flash("แก้ไขชื่อแล้ว")
-                    st.rerun()
-
-            with st.form(f"pw_{u['id']}", clear_on_submit=True):
-                new_pw = st.text_input("ตั้งรหัสผ่านใหม่", type="password", help="ตั้งได้ตามต้องการ ขั้นต่ำ 1 ตัวอักษร")
-                s2 = st.form_submit_button("เปลี่ยนรหัสผ่าน")
-            if s2:
-                try:
-                    db.set_password(u["id"], sec.clean_password(new_pw))
-                except sec.ValidationError as e:
-                    st.error(str(e))
-                else:
-                    flash("เปลี่ยนรหัสผ่านแล้ว")
                     st.rerun()
 
             sure = st.checkbox("ยืนยันลบ (โหวตของคนนี้จะถูกลบด้วย)", key=f"cf_u_{u['id']}")
@@ -286,25 +248,6 @@ def admin_users():
                 st.rerun()
 
 
-def admin_requests():
-    reqs = db.list_requests()
-    if not reqs:
-        st.caption("ไม่มีคำขอที่รออนุมัติ")
-    for r in reqs:
-        with st.container(border=True):
-            st.markdown(f"{sec.esc(r['old_name'])} → **{sec.esc(r['new_name'])}**")
-            c1, c2 = st.columns(2)
-            if c1.button("อนุมัติ", key=f"ok_{r['id']}"):
-                try:
-                    db.approve_request(r["id"])
-                    flash("อนุมัติแล้ว")
-                except db.DuplicateNameError:
-                    flash("อนุมัติไม่ได้: ชื่อนี้มีคนใช้แล้ว", "error")
-                st.rerun()
-            if c2.button("ปฏิเสธ", key=f"no_{r['id']}"):
-                db.reject_request(r["id"])
-                flash("ปฏิเสธคำขอแล้ว")
-                st.rerun()
 
 
 def admin_tab():
@@ -331,14 +274,11 @@ def admin_tab():
         st.session_state.pop("is_admin", None)
         st.rerun()
 
-    pending = len(db.list_requests())
-    t1, t2, t3 = st.tabs(["หัวข้อและผลโหวต", "รายชื่อ", f"คำขอเปลี่ยนชื่อ ({pending})"])
+    t1, t2 = st.tabs(["หัวข้อและผลโหวต", "จัดการรายชื่อ"])
     with t1:
         admin_topics()
     with t2:
         admin_users()
-    with t3:
-        admin_requests()
 
 
 # ---------- เริ่มทำงาน ----------

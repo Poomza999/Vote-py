@@ -1,10 +1,9 @@
 """ชั้นข้อมูล: คุยกับ Postgres ของ Supabase ทุก query ส่งค่าผ่าน parameter ห้ามต่อสตริงเข้า query
 
 ตาราง
-  users(id, name UNIQUE, pw_hash)
+  users(id, name UNIQUE)
   topics(id, title)  ->  options(id, topic_id, text, pos)
   votes(user_id, topic_id, option_id)  PRIMARY KEY (user_id, topic_id)  = 1 คน 1 โหวตต่อหัวข้อ
-  name_requests(id, user_id UNIQUE, new_name)                          = รออนุมัติ (ค้างได้ 1 คำขอต่อคน)
   auth_state(key, failed, locked_until)                                = นับครั้งที่ใส่รหัสผิด
 ทุกตารางเปิด Row Level Security และไม่มี policy จึงเข้าผ่าน Supabase Data API (anon key) ไม่ได้
 แอปนี้เชื่อมต่อด้วย connection string ของ database โดยตรง ซึ่งไม่ถูกจำกัดด้วย RLS
@@ -27,7 +26,6 @@ SCHEMA = [
     """CREATE TABLE IF NOT EXISTS users (
         id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
         name text NOT NULL UNIQUE,
-        pw_hash text NOT NULL,
         created_at timestamptz NOT NULL DEFAULT now()
     )""",
     """CREATE TABLE IF NOT EXISTS topics (
@@ -61,7 +59,10 @@ SCHEMA = [
         failed int NOT NULL DEFAULT 0,
         locked_until double precision NOT NULL DEFAULT 0
     )""",
+    # Migrations: CREATE TABLE IF NOT EXISTS does not add columns to existing tables.
     "ALTER TABLE topics ADD COLUMN IF NOT EXISTS is_open boolean NOT NULL DEFAULT true",
+    "ALTER TABLE users DROP COLUMN IF EXISTS pw_hash",
+    "ALTER TABLE options ADD COLUMN IF NOT EXISTS pos integer NOT NULL DEFAULT 0",
     "ALTER TABLE users ENABLE ROW LEVEL SECURITY",
     "ALTER TABLE topics ENABLE ROW LEVEL SECURITY",
     "ALTER TABLE options ENABLE ROW LEVEL SECURITY",
@@ -131,19 +132,6 @@ def _clear_failures(key):
     _run("DELETE FROM auth_state WHERE key = %(key)s", {"key": key})
 
 
-def check_credential(key, password, pw_hash):
-    """คืน ("ok"|"bad"|"locked", วินาทีที่ถูกล็อก)"""
-    secs = lock_remaining(key)
-    if secs > 0:
-        return "locked", secs
-    if pw_hash and sec.verify_password(password, pw_hash):
-        _clear_failures(key)
-        return "ok", 0
-    _record_failure(key)
-    secs = lock_remaining(key)
-    return ("locked", secs) if secs > 0 else ("bad", 0)
-
-
 def check_admin(admin_id, password, expected_id, expected_password):
     """ตรวจ ID + รหัสผ่านแอดมินจาก secrets คืน ("ok"|"bad"|"locked", วินาทีที่ถูกล็อก)"""
     key = "admin"
@@ -172,34 +160,25 @@ def get_user(uid):
     return rows[0] if rows else None
 
 
-def get_pw_hash(uid):
-    rows = _run("SELECT pw_hash FROM users WHERE id = %(id)s::uuid", {"id": uid})
-    return rows[0]["pw_hash"] if rows else None
+def get_user_by_name(name):
+    rows = _run(
+        "SELECT id::text AS id, name FROM users WHERE name = %(name)s",
+        {"name": name},
+    )
+    return rows[0] if rows else None
 
 
-def create_user(name, password):
+def create_user(name):
     try:
-        _run(
-            "INSERT INTO users (name, pw_hash) VALUES (%(name)s, %(h)s)",
-            {"name": name, "h": sec.hash_password(password)},
-        )
+        _run("INSERT INTO users (name) VALUES (%(name)s)", {"name": name})
     except UniqueViolation:
         raise DuplicateNameError()
-
 
 def rename_user(uid, name):
     try:
         _run("UPDATE users SET name = %(name)s WHERE id = %(id)s::uuid", {"name": name, "id": uid})
     except UniqueViolation:
         raise DuplicateNameError()
-
-
-def set_password(uid, password):
-    _run(
-        "UPDATE users SET pw_hash = %(h)s WHERE id = %(id)s::uuid",
-        {"h": sec.hash_password(password), "id": uid},
-    )
-    _clear_failures(f"user:{uid}")  # แอดมินรีเซ็ตรหัส = ปลดล็อกด้วย
 
 
 def delete_user(uid):
@@ -228,17 +207,26 @@ def create_topic(title, options):
 
 
 def list_topics():
+    # Use a correlated subquery rather than GROUP BY so topic columns do not
+    # depend on PostgreSQL's functional-dependency/grouping behavior.
     return _run(
         """
-        SELECT t.id::text AS id, t.title, t.is_open,
-               coalesce(
-                 json_agg(json_build_object('id', o.id::text, 'text', o.text) ORDER BY o.pos)
-                   FILTER (WHERE o.id IS NOT NULL),
-                 '[]'::json
-               ) AS options
+        SELECT
+            t.id::text AS id,
+            t.title,
+            t.is_open,
+            coalesce(
+                (
+                    SELECT json_agg(
+                        json_build_object('id', o.id::text, 'text', o.text)
+                        ORDER BY o.pos, o.id
+                    )
+                    FROM options o
+                    WHERE o.topic_id = t.id
+                ),
+                '[]'::json
+            ) AS options
         FROM topics t
-        LEFT JOIN options o ON o.topic_id = t.id
-        GROUP BY t.id
         ORDER BY t.created_at DESC
         """
     )
