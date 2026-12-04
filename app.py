@@ -43,7 +43,6 @@ def login_feedback(status, secs):
 
 
 # ---------- แท็บโหวต (user) ----------
-
 def voter_tab():
     uid = st.session_state.get("uid")
     user = db.get_user(uid) if uid else None
@@ -90,8 +89,7 @@ def voter_tab():
         st.info("ยังไม่มีหัวข้อให้โหวต")
 
     for t in topics:
-        with st.container(border=True):
-            st.subheader(sec.esc(t["title"]))
+        with st.expander(sec.esc(t["title"]), expanded=False):
             if not t.get("is_open", True):
                 st.info("หัวข้อนี้ปิดรับโหวตแล้ว")
                 continue
